@@ -154,7 +154,7 @@ async fn forward(State(route): State<Route>, request: Request) -> Result<Respons
 
     let (model, engine) = state
         .manager()
-        .select_http_frame_engine(metadata.model.as_deref(), route.model_type)
+        .select_frame_engine(metadata.model.as_deref(), route.model_type)
         .map_err(|error| ErrorMessage::from_model_error(&error))?;
     openai::check_model_serving_ready(&state, &model)?;
     let id = openai::get_or_create_request_id(&headers);

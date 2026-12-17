@@ -219,11 +219,6 @@ impl FrameEngine for OpenAiEngine {
         let model = self.model.get_or_init(|| id).clone();
         Ok(EngineConfig {
             model,
-            runtime_data: [(
-                dynamo_backend_common::experimental::frames::http::HTTP_FRAME_CAPABILITY.into(),
-                true.into(),
-            )]
-            .into(),
             ..Default::default()
         })
     }
