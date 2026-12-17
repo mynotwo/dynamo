@@ -1820,6 +1820,10 @@ impl HttpServiceConfigBuilder {
                 EndpointType::Transcriptions,
                 super::transcriptions::transcriptions_router(state.clone(), None),
             );
+            endpoint_routes.insert(
+                EndpointType::Realtime,
+                super::realtime::realtime_router(state.clone(), None),
+            );
         }
         let (embed_docs, embed_route) =
             super::openai::embeddings_router(state.clone(), var(HTTP_SVC_EMB_PATH_ENV).ok());
@@ -1831,7 +1835,6 @@ impl HttpServiceConfigBuilder {
             super::openai::pooling_router(state.clone(), var(HTTP_SVC_POOLING_PATH_ENV).ok());
         let (images_docs, images_route) = super::openai::images_router(state.clone(), None);
         let (videos_docs, videos_route) = super::openai::videos_router(state.clone(), None);
-        let (realtime_docs, realtime_route) = super::realtime::realtime_router(state.clone(), None);
         let (actions_docs, actions_route) = super::openpi::robot_openpi_router(state.clone());
         let (responses_docs, responses_route) = super::openai::responses_router(
             state.clone(),
@@ -1845,7 +1848,6 @@ impl HttpServiceConfigBuilder {
         endpoint_routes.insert(EndpointType::Images, (images_docs, images_route));
         endpoint_routes.insert(EndpointType::Videos, (videos_docs, videos_route));
         endpoint_routes.insert(EndpointType::Actions, (actions_docs, actions_route));
-        endpoint_routes.insert(EndpointType::Realtime, (realtime_docs, realtime_route));
         endpoint_routes.insert(EndpointType::Responses, (responses_docs, responses_route));
 
         if enable_batch_endpoints {

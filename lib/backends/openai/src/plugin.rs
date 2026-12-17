@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Register the OpenAI HTTP engine for direct mode.
+//! Register the OpenAI engine for direct mode.
 
 use std::sync::Arc;
 
