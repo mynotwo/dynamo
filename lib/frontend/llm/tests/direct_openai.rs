@@ -308,7 +308,8 @@ async fn transcription_preserves_multipart_audio_and_streaming() {
 
 #[tokio::test]
 async fn rejects_invalid_routing_metadata_locally() {
-    with_frontend([Router::new()], async |port| {
+    let upstream = Router::new().fallback(|| async { StatusCode::IM_A_TEAPOT });
+    with_frontend([upstream], async |port| {
         let client = reqwest::Client::new();
         for (body, expected) in [
             ("{", StatusCode::BAD_REQUEST),
@@ -324,6 +325,28 @@ async fn rejects_invalid_routing_metadata_locally() {
                 .unwrap();
             assert_eq!(response.status(), expected);
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn forwards_an_unsupported_chat_route_error_from_the_server() {
+    let upstream = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async { (StatusCode::NOT_FOUND, "chat unavailable for this model") }),
+    );
+    with_frontend([upstream], async |port| {
+        let response = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .json(&json!({"model":"speech","messages":[]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            response.text().await.unwrap(),
+            "chat unavailable for this model"
+        );
     })
     .await;
 }
@@ -485,6 +508,17 @@ mod websocket {
                 };
                 assert_eq!(reply.status(), status);
             }
+            let url = format!("ws://127.0.0.1:{port}/v1/audio/speech/stream?model=speech");
+            let Err(Error::Http(reply)) = connect_async(url).await else {
+                panic!("expected rejection for unsupported streaming speech")
+            };
+            assert_eq!(reply.status(), StatusCode::NOT_FOUND);
+            let error: serde_json::Value =
+                serde_json::from_slice(reply.body().as_deref().unwrap()).unwrap();
+            assert_eq!(
+                error["error"]["message"],
+                "Upstream WebSocket route is unavailable"
+            );
         })
         .await;
     }
