@@ -308,12 +308,12 @@ impl KserveTransport {
             builder = builder.initial_stream_window_size(size);
         }
 
-        let mut service = GrpcInferenceServiceServer::new(self.clone());
-        if let Some(limit) = dynamo_runtime::config::env_config::max_request_size() {
-            service = service
-                .max_decoding_message_size(limit.get())
-                .max_encoding_message_size(limit.get());
-        }
+        use dynamo_runtime::config::env_config::{DEFAULT_MAX_MESSAGE_SIZE, max_request_size};
+        let limit =
+            max_request_size().map_or(DEFAULT_MAX_MESSAGE_SIZE, std::num::NonZeroUsize::get);
+        let service = GrpcInferenceServiceServer::new(self.clone())
+            .max_decoding_message_size(limit)
+            .max_encoding_message_size(limit);
         builder
             .add_service(service)
             .serve_with_shutdown(address.parse()?, observer.cancelled_owned())
@@ -1689,7 +1689,7 @@ mod drain_tests {
     }
 
     #[tokio::test]
-    async fn kserve_shared_limit_overrides_tonic_default() {
+    async fn kserve_accepts_large_requests_unless_configured_lower() {
         use dynamo_runtime::config::environment_names::request_plane::DYN_MAX_REQUEST_SIZE_MB;
         // Isolate process-wide configuration from concurrent tests.
         if std::env::var_os("TEST_KSERVE_LIMIT").is_none() {
@@ -1719,7 +1719,7 @@ mod drain_tests {
         let result = tokio::time::timeout(Duration::from_secs(5), client.model_infer(request))
             .await
             .expect("KServe request timed out");
-        if std::env::var(DYN_MAX_REQUEST_SIZE_MB).as_deref() == Ok("8") {
+        if std::env::var(DYN_MAX_REQUEST_SIZE_MB).as_deref() != Ok("1") {
             result.expect("large request should reach the engine");
         } else {
             assert_eq!(result.unwrap_err().code(), tonic::Code::OutOfRange);
