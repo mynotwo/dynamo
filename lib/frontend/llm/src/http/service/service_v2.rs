@@ -1794,14 +1794,33 @@ impl HttpServiceConfigBuilder {
         enable_batch_endpoints: bool,
     ) -> Result<Vec<(EndpointType, Vec<RouteDoc>, axum::Router)>> {
         let mut routes = Vec::new();
-        // Add chat completions route with conditional middleware
-        let (chat_docs, chat_route) = super::openai::chat_completions_router(
-            state.clone(),
-            request_template.clone(),
-            var(HTTP_SVC_CHAT_PATH_ENV).ok(),
-        );
-        let (cmpl_docs, cmpl_route) =
-            super::openai::completions_router(state.clone(), var(HTTP_SVC_CMP_PATH_ENV).ok());
+        let mut endpoint_routes = HashMap::new();
+        let chat_path = var(HTTP_SVC_CHAT_PATH_ENV).ok();
+        let completion_path = var(HTTP_SVC_CMP_PATH_ENV).ok();
+        if state.frontend_api_config.openai_relay() {
+            super::openai_relay::mount(&mut endpoint_routes, &state, chat_path, completion_path)?;
+        } else {
+            endpoint_routes.insert(
+                EndpointType::Chat,
+                super::openai::chat_completions_router(
+                    state.clone(),
+                    request_template.clone(),
+                    chat_path,
+                ),
+            );
+            endpoint_routes.insert(
+                EndpointType::Completion,
+                super::openai::completions_router(state.clone(), completion_path),
+            );
+            endpoint_routes.insert(
+                EndpointType::Audios,
+                super::openai::audios_router(state.clone(), None),
+            );
+            endpoint_routes.insert(
+                EndpointType::Transcriptions,
+                super::transcriptions::transcriptions_router(state.clone(), None),
+            );
+        }
         let (embed_docs, embed_route) =
             super::openai::embeddings_router(state.clone(), var(HTTP_SVC_EMB_PATH_ENV).ok());
         let (classify_docs, classify_route) =
@@ -1812,9 +1831,6 @@ impl HttpServiceConfigBuilder {
             super::openai::pooling_router(state.clone(), var(HTTP_SVC_POOLING_PATH_ENV).ok());
         let (images_docs, images_route) = super::openai::images_router(state.clone(), None);
         let (videos_docs, videos_route) = super::openai::videos_router(state.clone(), None);
-        let (audios_docs, audios_route) = super::openai::audios_router(state.clone(), None);
-        let (transcriptions_docs, transcriptions_route) =
-            super::transcriptions::transcriptions_router(state.clone(), None);
         let (realtime_docs, realtime_route) = super::realtime::realtime_router(state.clone(), None);
         let (actions_docs, actions_route) = super::openpi::robot_openpi_router(state.clone());
         let (responses_docs, responses_route) = super::openai::responses_router(
@@ -1822,20 +1838,12 @@ impl HttpServiceConfigBuilder {
             request_template.clone(),
             var(HTTP_SVC_RESPONSES_PATH_ENV).ok(),
         );
-        let mut endpoint_routes = HashMap::new();
-        endpoint_routes.insert(EndpointType::Chat, (chat_docs, chat_route));
-        endpoint_routes.insert(EndpointType::Completion, (cmpl_docs, cmpl_route));
         endpoint_routes.insert(EndpointType::Embedding, (embed_docs, embed_route));
         endpoint_routes.insert(EndpointType::Classify, (classify_docs, classify_route));
         endpoint_routes.insert(EndpointType::Rerank, (rerank_docs, rerank_route));
         endpoint_routes.insert(EndpointType::Pooling, (pooling_docs, pooling_route));
         endpoint_routes.insert(EndpointType::Images, (images_docs, images_route));
         endpoint_routes.insert(EndpointType::Videos, (videos_docs, videos_route));
-        endpoint_routes.insert(EndpointType::Audios, (audios_docs, audios_route));
-        endpoint_routes.insert(
-            EndpointType::Transcriptions,
-            (transcriptions_docs, transcriptions_route),
-        );
         endpoint_routes.insert(EndpointType::Actions, (actions_docs, actions_route));
         endpoint_routes.insert(EndpointType::Realtime, (realtime_docs, realtime_route));
         endpoint_routes.insert(EndpointType::Responses, (responses_docs, responses_route));
