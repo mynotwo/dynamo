@@ -29,6 +29,7 @@ use super::{
     RouteDoc, StopGeneration,
     openai::{self, ErrorMessage, ErrorResponse},
     service_v2::State as Service,
+    websocket::native,
 };
 
 #[derive(Clone)]
@@ -80,14 +81,22 @@ pub(super) fn mount(
             Endpoint::Completions,
         ),
     );
+    let (mut docs, http) = route(
+        "/v1/audio/speech",
+        None,
+        ModelType::Audios,
+        Endpoint::Audios,
+    );
+    let (stream_docs, ws) = native::router(
+        service.clone(),
+        ModelType::Audios,
+        "/v1/audio/speech/stream",
+    );
+    docs.extend(stream_docs);
+    routes.insert(EndpointType::Audios, (docs, http.merge(ws)));
     routes.insert(
-        EndpointType::Audios,
-        route(
-            "/v1/audio/speech",
-            None,
-            ModelType::Audios,
-            Endpoint::Audios,
-        ),
+        EndpointType::Realtime,
+        native::router(service.clone(), ModelType::Realtime, "/v1/realtime"),
     );
     routes.insert(
         EndpointType::Transcriptions,

@@ -1210,6 +1210,15 @@ the [sidecar support notes](https://github.com/ai-dynamo/dynamo/blob/main/lib/si
   routing. This plugin supports aggregated serving without KV-aware routing or
   request migration.
 
+  The same plugin serves WebSockets on `/v1/realtime` and `/v1/audio/speech/stream`.
+  Specify `?model=<name>` if more than one model serves the route. Dynamo selects
+  one replica per session and opens the upstream socket before accepting the
+  client upgrade. An unavailable upstream route returns an HTTP error.
+
+  Use the server's event schema and audio format. Dynamo relays text, binary
+  messages, the query string, and the `OpenAI-Beta` header. Keep secrets out of
+  query strings. The relay does not negotiate subprotocols or migrate live sessions.
+
   The experimental `policy-scheduler` plugin serves OpenPI clients at
   `/v1/realtime/robot/openpi?model=<name>`. Each `--engine-url` is one replica implementing
   `robotics.scheduler.v1.PolicyScheduler` over plaintext gRPC and registers under the model name

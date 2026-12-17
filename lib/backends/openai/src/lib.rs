@@ -28,6 +28,7 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 pub mod plugin;
+mod session;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_INTERVAL: Duration = Duration::from_secs(10);
@@ -52,6 +53,7 @@ pub fn normalize_url(url: &str) -> anyhow::Result<Url> {
 /// One connection pool per engine URL, shared across probes and requests.
 pub struct OpenAiEngine {
     base: Url,
+    connector: tokio_tungstenite::Connector,
     closed: CancellationToken,
     client: Client,
     model: OnceLock<String>,
@@ -94,6 +96,7 @@ impl OpenAiEngine {
             .build()?;
         Ok(Self {
             closed: CancellationToken::new(),
+            connector: session::connector(&base)?,
             base,
             client,
             model: OnceLock::new(),
@@ -139,8 +142,18 @@ impl OpenAiEngine {
         let mut url = self.base.clone();
         url.set_path(&head.path);
         url.set_query(head.query.as_deref());
-        if head.websocket
-            || head.method != "POST"
+        if head.websocket {
+            if head.method != "GET"
+                || !matches!(
+                    head.path.as_str(),
+                    "/v1/realtime" | "/v1/audio/speech/stream"
+                )
+            {
+                return Err(invalid_argument("unsupported OpenAI WebSocket endpoint"));
+            }
+            return session::connect(url, self.connector.clone(), &head.headers, input).await;
+        }
+        if head.method != "POST"
             || !matches!(
                 head.path.as_str(),
                 "/v1/chat/completions"
@@ -211,7 +224,11 @@ fn transport_error(error: reqwest::Error) -> DynamoError {
 impl FrameEngine for OpenAiEngine {
     fn model_type(&self) -> ModelType {
         // /v1/models lists model IDs without specifying which endpoints each model supports.
-        ModelType::Chat | ModelType::Completions | ModelType::Audios | ModelType::Transcriptions
+        ModelType::Chat
+            | ModelType::Completions
+            | ModelType::Audios
+            | ModelType::Transcriptions
+            | ModelType::Realtime
     }
 
     async fn start(&self, _worker_id: u64) -> Result<EngineConfig, DynamoError> {
@@ -263,6 +280,7 @@ impl FrameEngine for OpenAiEngine {
         // The returned stream owns the connection. Dropping it cancels upstream I/O.
         let closed = self.closed.clone();
         let stop = context.clone();
+        let websocket = reply.status == 101;
         let stream = async_stream::stream! {
             let withdrawn = closed.cancelled();
             let stopped = stop.stopped();
@@ -271,7 +289,11 @@ impl FrameEngine for OpenAiEngine {
                 tokio::select! {
                     biased;
                     _ = &mut withdrawn => {
-                        yield FrameResponse::from_err(engine_shutdown("OpenAI replica stopped"));
+                        if websocket {
+                            yield FrameResponse::from_data(Frame::close(Some(1012), Some("OpenAI replica stopped".into())));
+                        } else {
+                            yield FrameResponse::from_err(engine_shutdown("OpenAI replica stopped"));
+                        }
                         break;
                     }
                     _ = &mut stopped => break,
