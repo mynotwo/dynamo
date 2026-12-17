@@ -63,7 +63,7 @@ async fn connect(
     openai::check_ready(&service)?;
     let (model, engine) = service
         .manager()
-        .select_http_frame_engine(session.model.as_deref(), model_type)
+        .select_frame_engine(session.model.as_deref(), model_type)
         .map_err(|error| ErrorMessage::from_model_error(&error))?;
     let head = RequestHead {
         method: "GET".into(),
